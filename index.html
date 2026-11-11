@@ -117,7 +117,7 @@
   </details>
 
   <footer>
-    Version 4. Inofficiell sida, inte från Hövding eller iSi. Den läser bara av värden och skickar inga
+    Version 5. Inofficiell sida, inte från Hövding eller iSi. Den läser bara av värden och skickar inga
     kommandon till kragen. Lita på ljud- och ljussignalerna på själva Hövdingen före avfärd.
   </footer>
 </main>
@@ -136,8 +136,8 @@
 
   // SystemMode enligt appen. hint visas under statusraden.
   var MODES = {
-    0:  { t: 'Avaktiverad' },
-    1:  { t: 'Aktiverad' },
+    0:  { t: 'Avaktiverad', h: 'Airbagen är inte skarp. Den aktiveras när du fäster aktiveringsflärpen och hör aktiveringsljudet.' },
+    1:  { t: 'Aktiverad', h: 'Airbagen är skarp och kan lösa ut.' },
     2:  { t: 'Utlöst (olycka)', h: 'Kragen rapporterar att airbagen har löst ut.' },
     3:  { t: 'Underhållsläge' },
     4:  { t: 'SVM låg', h: 'Internt varningsläge i kragen. Betydelsen är inte dokumenterad.' },
@@ -146,7 +146,7 @@
     7:  { t: 'Felanvändning', h: 'Kragen har registrerat rörelser som inte liknar cykling.' },
     8:  { t: 'Lågt batteri', h: 'Ladda kragen innan du cyklar.' },
     9:  { t: 'Temperaturvarning', h: 'Kragen är för varm eller för kall.' },
-    10: { t: 'Avaktiverad' }
+    10: { t: 'Avaktiverad', h: 'Airbagen är inte skarp. Den aktiveras när du fäster aktiveringsflärpen och hör aktiveringsljudet.' }
   };
 
   var $ = function (id) { return document.getElementById(id); };
@@ -155,6 +155,12 @@
   var lastTs = null;     // tidpunkt för senaste avläsningen
   var FULL_HOURS = 15;   // Hövdings uppgift om cykeltid på full laddning
   var KEY = 'hovding3.last';
+  // Batterimätning: kragen kan skicka ett startvärde innan den mätt klart, så värdet
+  // räknas som stabilt först när två avläsningar i rad är lika.
+  var battChar = null, prevBatt = null, sameCount = 0, stable = false, varying = false;
+  var rechecks = 0, recheckTimer = null, MAX_RECHECKS = 4, RECHECK_MS = 4000;
+  // Automatisk återanslutning när anslutningen bryts utan att du bett om det.
+  var userDisconnect = false, retries = 0, MAX_RETRIES = 2, retryTimer = null;
 
   function log(msg) {
     var t = new Date().toLocaleTimeString('sv-SE');
@@ -194,6 +200,7 @@
   }
   // Sparar senaste avläsningen i webbläsaren så den kan visas utan anslutning.
   function save() {
+    if (live && !stable) return;
     try {
       localStorage.setItem(KEY, JSON.stringify({
         battery: battery, mode: mode, ts: lastTs,
@@ -225,7 +232,8 @@
     var pct = $('pct'), bar = $('bar'), hint = $('battHint');
     var time = $('battTime'), stale = $('battStale');
     var old = !live && battery !== null && lastTs !== null;
-    $('battCard').className = old ? 'card stale' : 'card';
+    var measuring = live && !stable;
+    $('battCard').className = (old || measuring) ? 'card stale' : 'card';
     stale.hidden = !old;
     if (old) stale.textContent = 'Senast avläst ' + when(lastTs) + '. Anslut för aktuellt värde.';
     time.hidden = true;
@@ -247,6 +255,11 @@
     if (mode === 1 && live) {
       label += '. Originalappen visade inte batterinivån medan kragen var aktiverad, så värdet kan vara missvisande just nu.';
     }
+    if (measuring) {
+      hint.textContent = 'Mäter batterinivån. Värdet kan ändras de första sekunderna.';
+      return;
+    }
+    if (varying && live) label += '. Värdet varierade under mätningen, så se det som ungefärligt.';
     hint.textContent = label;
     var h = Math.floor(battery * FULL_HOURS / 100);
     time.textContent = (h < 1 ? 'Mindre än en timmes cykling kvar' :
@@ -263,9 +276,9 @@
     renderBattery();
   }
 
-  function setConnected(on) {
+  function setConnected(on, text) {
     $('conn').className = on ? 'on' : '';
-    $('connText').textContent = on ? 'Ansluten' : 'Inte ansluten';
+    $('connText').textContent = text || (on ? 'Ansluten' : 'Inte ansluten');
     $('connect').hidden = on;
     $('connectAny').hidden = on;
     $('disconnect').hidden = !on;
@@ -274,12 +287,41 @@
     $('connect').textContent = device ? 'Anslut igen' : 'Anslut Hövding';
   }
 
+  function resetMeasurement() {
+    clearTimeout(recheckTimer);
+    battChar = null; prevBatt = null; sameCount = 0; stable = false; varying = false; rechecks = 0;
+  }
+  // Läser batteriet igen efter en stund tills två avläsningar i rad är lika.
+  function scheduleRecheck() {
+    clearTimeout(recheckTimer);
+    if (stable || !battChar) return;
+    recheckTimer = setTimeout(function () {
+      if (stable || !battChar || !device || !device.gatt || !device.gatt.connected) return;
+      if (rechecks >= MAX_RECHECKS) {
+        stable = true; varying = true;
+        log('Batteri: värdet stabiliserades inte, visar senaste');
+        touch(); renderBattery();
+        return;
+      }
+      rechecks++;
+      battChar.readValue().then(onBattery, function (e) {
+        log('Batteri: omläsning misslyckades (' + describe(e) + ')');
+        scheduleRecheck();
+      });
+    }, RECHECK_MS);
+  }
   function onBattery(dv) {
-    log('Batteri: ' + hex(dv));
-    if (dv.byteLength < 1) return;
-    battery = dv.getUint8(0);
+    if (dv.byteLength < 1) { log('Batteri: ' + hex(dv)); return; }
+    var v = dv.getUint8(0);
+    log('Batteri: ' + hex(dv) + ' = ' + v + ' %');
+    sameCount = (v === prevBatt) ? sameCount + 1 : 1;
+    prevBatt = v;
+    battery = v;
     live = true;
+    if (sameCount >= 2 && !stable) { stable = true; retries = 0; log('Batteri: stabilt värde ' + v + ' %'); }
+    else if (stable && sameCount === 1) { log('Batteri: nytt värde ' + v + ' %'); }
     touch(); renderBattery();
+    scheduleRecheck();
   }
   function onMode(dv) {
     log('Status: ' + hex(dv));
@@ -289,8 +331,9 @@
   }
 
   // Läser ett värde och prenumererar på ändringar. Fel i ett värde stoppar inte de andra.
-  function watch(service, uuid, name, handler) {
+  function watch(service, uuid, name, handler, onChar) {
     return service.getCharacteristic(uuid).then(function (ch) {
+      if (onChar) onChar(ch);
       ch.addEventListener('characteristicvaluechanged', function (e) { handler(e.target.value); });
       return ch.readValue().then(handler).catch(function (e) { log(name + ': kunde inte läsas (' + describe(e) + ')'); })
         .then(function () {
@@ -311,7 +354,7 @@
     var found = 0;
     return server.getPrimaryService(BATTERY_SERVICE).then(function (s) {
       found++;
-      return watch(s, CHAR_BATTERY, 'Batteri', onBattery);
+      return watch(s, CHAR_BATTERY, 'Batteri', onBattery, function (ch) { battChar = ch; });
     }, function (e) { log('Batteritjänsten saknas (' + describe(e) + ')'); })
     .then(function () {
       return server.getPrimaryService(HOVDING_SERVICE).then(function (s) {
@@ -331,8 +374,9 @@
     device = dev;
     $('name').textContent = dev.name || 'Okänd';
     live = false;
+    resetMeasurement();
     log('Vald enhet: ' + (dev.name || '(utan namn)'));
-    dev.addEventListener('gattserverdisconnected', onDisconnected);
+    if (!dev.__hooked) { dev.__hooked = true; dev.addEventListener('gattserverdisconnected', onDisconnected); }
     return dev.gatt.connect().then(function (server) {
       log('Ansluten');
       setConnected(true);
@@ -343,12 +387,50 @@
   function onDisconnected() {
     log('Frånkopplad');
     live = false;
+    // Bröts anslutningen innan värdet hann bli stabilt visas det senast sparade i stället.
+    if (!stable) {
+      battery = null;
+      try {
+        var d = JSON.parse(localStorage.getItem(KEY) || 'null');
+        if (d && typeof d.battery === 'number') { battery = d.battery; lastTs = d.ts; }
+      } catch (e) { /* ingen sparad avläsning */ }
+    }
+    resetMeasurement();
     renderBattery();
+    clearTimeout(retryTimer);
+    if (!userDisconnect && device && retries < MAX_RETRIES) {
+      retries++;
+      log('Ansluter igen (försök ' + retries + ' av ' + MAX_RETRIES + ')');
+      setConnected(false, 'Ansluter igen…');
+      $('connect').disabled = true;
+      $('connectAny').disabled = true;
+      var dev = device;
+      retryTimer = setTimeout(function () {
+        if (dev !== device || userDisconnect) return;
+        open(dev).catch(fail);
+      }, 1500);
+      return;
+    }
     setConnected(false);
+  }
+
+  function fail(e) {
+    var msg = describe(e);
+    log('Fel: ' + (msg || '(inget felmeddelande)'));
+    // Bluefy lämnar ibland inget felmeddelande alls när sökrutan stängs utan val.
+    var cancelled = !msg || (e && e.name === 'NotFoundError') || /cancel|abort|no device|not found/i.test(msg);
+    if (cancelled) {
+      showError('Ingen enhet valdes. Var listan tom sänder kragen inte just nu: kontrollera att den är laddad och i parkopplingsläge.');
+    } else {
+      showError('Det gick inte att ansluta: ' + msg);
+      $('logBox').open = true;
+    }
+    if (!device || !device.gatt || !device.gatt.connected) { if (!cancelled) device = null; setConnected(false); }
   }
 
   function connect(any) {
     showError('');
+    userDisconnect = false; retries = 0; clearTimeout(retryTimer);
     $('connect').disabled = true;
     $('connectAny').disabled = true;
     var opts = any
@@ -364,19 +446,7 @@
     p.then(function (dev) {
       if (dev !== device) { battery = null; mode = null; renderMode(); $('serial').textContent = '–'; $('blefw').textContent = '–'; }
       return open(dev);
-    }).catch(function (e) {
-      var msg = describe(e);
-      log('Fel: ' + (msg || '(inget felmeddelande)'));
-      // Bluefy lämnar ibland inget felmeddelande alls när sökrutan stängs utan val.
-      var cancelled = !msg || (e && e.name === 'NotFoundError') || /cancel|abort|no device|not found/i.test(msg);
-      if (cancelled) {
-        showError('Ingen enhet valdes. Var listan tom sänder kragen inte just nu: kontrollera att den är laddad och i parkopplingsläge.');
-      } else {
-        showError('Det gick inte att ansluta: ' + msg);
-        $('logBox').open = true;
-      }
-      if (!device || !device.gatt || !device.gatt.connected) { if (!cancelled) device = null; setConnected(false); }
-    });
+    }).catch(fail);
   }
 
   restore();
@@ -388,6 +458,7 @@
   $('connect').addEventListener('click', function () { connect(false); });
   $('connectAny').addEventListener('click', function () { device = null; connect(true); });
   $('disconnect').addEventListener('click', function () {
+    userDisconnect = true; clearTimeout(retryTimer);
     if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
   });
 })();
