@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hövding 3 – status</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --card: #ffffff; --ink: #16181a; --muted: #6b7075; --line: #e3dfd8;
+    --accent: #16181a; --accent-ink: #ffffff;
+    --good: #2f8f5b; --warn: #c98a12; --bad: #c2412d; --off: #b9b5ad;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101213; --card: #1a1d1f; --ink: #f1efea; --muted: #9a9fa4; --line: #2b2f32;
+      --accent: #f1efea; --accent-ink: #101213;
+      --good: #4fbf82; --warn: #e5ae3f; --bad: #ef6b56; --off: #4a4f53;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    padding: max(20px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
+    -webkit-text-size-adjust: 100%;
+  }
+  main { max-width: 440px; margin: 0 auto; }
+  header { display: flex; align-items: baseline; justify-content: space-between; margin: 4px 2px 16px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  #conn { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  #conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--off); display: inline-block; }
+  #conn.on i { background: var(--good); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px; margin-bottom: 12px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .pct { font-size: 72px; font-weight: 700; letter-spacing: -0.04em; line-height: 1; margin: 10px 0 14px; font-variant-numeric: tabular-nums; }
+  .pct small { font-size: 28px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+  .bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
+  .bar b { display: block; height: 100%; width: 0; background: var(--off); border-radius: 6px; transition: width .5s ease, background .3s; }
+  .hint { font-size: 14px; color: var(--muted); margin: 12px 0 0; }
+  .state { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; margin: 8px 0 0; }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; font-size: 15px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; word-break: break-all; }
+  button {
+    font: inherit; font-weight: 600; width: 100%; padding: 15px 18px; border-radius: 14px; border: 0;
+    background: var(--accent); color: var(--accent-ink); cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); margin-top: 8px; font-weight: 500; }
+  button:disabled { opacity: .5; }
+  .msg { border-radius: 14px; padding: 14px 16px; font-size: 14px; margin-bottom: 12px; border: 1px solid var(--line); background: var(--card); }
+  .msg.err { border-color: var(--bad); }
+  .msg[hidden], [hidden] { display: none !important; }
+  ol { padding-left: 20px; margin: 8px 0 0; font-size: 14px; color: var(--muted); }
+  ol li { margin-bottom: 4px; }
+  details { margin-top: 16px; font-size: 13px; color: var(--muted); }
+  summary { cursor: pointer; padding: 6px 2px; }
+  pre { white-space: pre-wrap; word-break: break-all; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; max-height: 260px; overflow: auto; margin: 6px 0 0; }
+  footer { font-size: 12px; color: var(--muted); margin: 18px 2px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Hövding 3</h1>
+    <span id="conn"><i></i><span id="connText">Inte ansluten</span></span>
+  </header>
+
+  <div id="unsupported" class="msg err" hidden>
+    Den här webbläsaren saknar Web Bluetooth. Öppna sidan i appen <b>Bluefy</b> på iPhone
+    (gratis i App Store), eller i Chrome på Android eller dator.
+  </div>
+  <div id="error" class="msg err" hidden></div>
+
+  <section class="card">
+    <div class="label">Batteri</div>
+    <div class="pct"><span id="pct">–</span><small>%</small></div>
+    <div class="bar"><b id="bar"></b></div>
+    <p class="hint" id="battHint">Anslut för att läsa av batterinivån.</p>
+  </section>
+
+  <section class="card">
+    <div class="label">Status</div>
+    <div class="state" id="state">–</div>
+    <p class="hint" id="stateHint" hidden></p>
+  </section>
+
+  <section class="card">
+    <dl>
+      <dt>Serienummer</dt><dd id="serial">–</dd>
+      <dt>Bluetooth-mjukvara</dt><dd id="blefw">–</dd>
+      <dt>Enhet</dt><dd id="name">–</dd>
+      <dt>Senast uppdaterad</dt><dd id="updated">–</dd>
+    </dl>
+  </section>
+
+  <button id="connect">Anslut Hövding</button>
+  <button id="connectAny" class="ghost">Hittar du den inte? Visa alla enheter</button>
+  <button id="disconnect" class="ghost" hidden>Koppla från</button>
+
+  <section class="card" style="margin-top:12px">
+    <div class="label">Så gör du</div>
+    <ol>
+      <li>Håll knappen på Hövdingens bakre kåpa intryckt i 3 sekunder för att starta parkopplingsläget.</li>
+      <li>Tryck på ”Anslut Hövding” och välj kragen i listan.</li>
+      <li>Godkänn parkopplingen om iPhonen frågar.</li>
+    </ol>
+  </section>
+
+  <details>
+    <summary>Teknisk logg</summary>
+    <pre id="log"></pre>
+  </details>
+
+  <footer>
+    Inofficiell sida, inte från Hövding eller iSi. Den läser bara av värden och skickar inga
+    kommandon till kragen. Lita på ljud- och ljussignalerna på själva Hövdingen före avfärd.
+  </footer>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  // UUID:n från Hövdings Android-app 3.1.0 (com.hovding.application).
+  var HOVDING_SERVICE = 'ceabf00b-0000-0003-9548-a3336c431926';
+  var CHAR_SYSTEM_MODE = 'ceab13fb-0000-0003-9548-a3336c431926'; // 1 byte, läs + notify
+  var CHAR_SERIAL      = 'ceab13ff-0000-0003-9548-a3336c431926'; // 10 byte ASCII
+  var CHAR_BLE_FW      = 'ceab12ff-0000-0003-9548-a3336c431926'; // text
+  var BATTERY_SERVICE  = 0x180f;                                 // standardtjänst
+  var CHAR_BATTERY     = 0x2a19;                                 // uint8, procent
+
+  // SystemMode enligt appen. hint visas under statusraden.
+  var MODES = {
+    0:  { t: 'Avaktiverad' },
+    1:  { t: 'Aktiverad' },
+    2:  { t: 'Utlöst (olycka)', h: 'Kragen rapporterar att airbagen har löst ut.' },
+    3:  { t: 'Underhållsläge' },
+    4:  { t: 'SVM låg', h: 'Internt varningsläge i kragen. Betydelsen är inte dokumenterad.' },
+    5:  { t: 'SVM medel', h: 'Internt varningsläge i kragen. Betydelsen är inte dokumenterad.' },
+    6:  { t: 'SVM hög', h: 'Internt varningsläge i kragen. Betydelsen är inte dokumenterad.' },
+    7:  { t: 'Felanvändning', h: 'Kragen har registrerat rörelser som inte liknar cykling.' },
+    8:  { t: 'Lågt batteri', h: 'Ladda kragen innan du cyklar.' },
+    9:  { t: 'Temperaturvarning', h: 'Kragen är för varm eller för kall.' },
+    10: { t: 'Avaktiverad' }
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var device = null, mode = null, battery = null;
+
+  function log(msg) {
+    var t = new Date().toLocaleTimeString('sv-SE');
+    $('log').textContent += t + '  ' + msg + '\n';
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  function hex(dv) {
+    var s = [];
+    for (var i = 0; i < dv.byteLength; i++) s.push(('0' + dv.getUint8(i).toString(16)).slice(-2));
+    return s.join(' ') || '(tomt)';
+  }
+  function text(dv) {
+    var s = '';
+    for (var i = 0; i < dv.byteLength; i++) {
+      var c = dv.getUint8(i);
+      if (c >= 32 && c < 127) s += String.fromCharCode(c);
+    }
+    return s.trim();
+  }
+  function showError(msg) {
+    $('error').textContent = msg;
+    $('error').hidden = !msg;
+  }
+  function touch() {
+    $('updated').textContent = new Date().toLocaleTimeString('sv-SE');
+  }
+
+  function renderBattery() {
+    var pct = $('pct'), bar = $('bar'), hint = $('battHint');
+    if (battery === null || battery < 0 || battery > 100) {
+      pct.textContent = '–';
+      bar.style.width = '0';
+      hint.textContent = battery === null
+        ? 'Anslut för att läsa av batterinivån.'
+        : 'Kragen skickade ett ogiltigt värde (' + battery + ').';
+      return;
+    }
+    pct.textContent = battery;
+    bar.style.width = battery + '%';
+    // Samma gränser som originalappen: 0–20, 20–40, 40–100.
+    var color = '--good', label = 'Laddad';
+    if (battery <= 20) { color = '--bad'; label = 'Behöver laddas'; }
+    else if (battery <= 40) { color = '--warn'; label = 'Ladda snart'; }
+    bar.style.background = 'var(' + color + ')';
+    if (mode === 1) {
+      label += '. Originalappen visade inte batterinivån medan kragen var aktiverad, så värdet kan vara missvisande just nu.';
+    }
+    hint.textContent = label;
+  }
+
+  function renderMode() {
+    var m = MODES[mode];
+    $('state').textContent = mode === null ? '–' : (m ? m.t : 'Okänt läge (' + mode + ')');
+    $('stateHint').textContent = m && m.h ? m.h : '';
+    $('stateHint').hidden = !(m && m.h);
+    renderBattery();
+  }
+
+  function setConnected(on) {
+    $('conn').className = on ? 'on' : '';
+    $('connText').textContent = on ? 'Ansluten' : 'Inte ansluten';
+    $('connect').hidden = on;
+    $('connectAny').hidden = on;
+    $('disconnect').hidden = !on;
+    $('connect').disabled = false;
+    $('connectAny').disabled = false;
+    $('connect').textContent = device ? 'Anslut igen' : 'Anslut Hövding';
+  }
+
+  function onBattery(dv) {
+    log('Batteri: ' + hex(dv));
+    if (dv.byteLength < 1) return;
+    battery = dv.getUint8(0);
+    touch(); renderBattery();
+  }
+  function onMode(dv) {
+    log('Status: ' + hex(dv));
+    if (dv.byteLength !== 1) return;
+    mode = dv.getUint8(0);
+    touch(); renderMode();
+  }
+
+  // Läser ett värde och prenumererar på ändringar. Fel i ett värde stoppar inte de andra.
+  function watch(service, uuid, name, handler) {
+    return service.getCharacteristic(uuid).then(function (ch) {
+      ch.addEventListener('characteristicvaluechanged', function (e) { handler(e.target.value); });
+      return ch.readValue().then(handler).catch(function (e) { log(name + ': kunde inte läsas (' + e.message + ')'); })
+        .then(function () {
+          if (!ch.properties || !ch.properties.notify) return;
+          return ch.startNotifications().catch(function (e) { log(name + ': inga aviseringar (' + e.message + ')'); });
+        });
+    }).catch(function (e) { log(name + ': saknas (' + e.message + ')'); });
+  }
+  function readText(service, uuid, name, el) {
+    return service.getCharacteristic(uuid).then(function (ch) { return ch.readValue(); }).then(function (dv) {
+      log(name + ': ' + hex(dv));
+      var s = text(dv);
+      if (s) $(el).textContent = s;
+    }).catch(function (e) { log(name + ': kunde inte läsas (' + e.message + ')'); });
+  }
+
+  function readAll(server) {
+    var found = 0;
+    return server.getPrimaryService(BATTERY_SERVICE).then(function (s) {
+      found++;
+      return watch(s, CHAR_BATTERY, 'Batteri', onBattery);
+    }, function (e) { log('Batteritjänsten saknas (' + e.message + ')'); })
+    .then(function () {
+      return server.getPrimaryService(HOVDING_SERVICE).then(function (s) {
+        found++;
+        return watch(s, CHAR_SYSTEM_MODE, 'Status', onMode)
+          .then(function () { return readText(s, CHAR_SERIAL, 'Serienummer', 'serial'); })
+          .then(function () { return readText(s, CHAR_BLE_FW, 'Bluetooth-mjukvara', 'blefw'); });
+      }, function (e) { log('Hövding-tjänsten saknas (' + e.message + ')'); });
+    })
+    .then(function () {
+      if (!found) throw new Error('Enheten verkar inte vara en Hövding 3. Inga kända tjänster hittades.');
+      if (battery === null) showError('Ansluten, men batterinivån gick inte att läsa. Öppna den tekniska loggen för detaljer.');
+    });
+  }
+
+  function open(dev) {
+    device = dev;
+    $('name').textContent = dev.name || 'Okänd';
+    log('Vald enhet: ' + (dev.name || '(utan namn)'));
+    dev.addEventListener('gattserverdisconnected', onDisconnected);
+    return dev.gatt.connect().then(function (server) {
+      log('Ansluten');
+      setConnected(true);
+      return readAll(server);
+    });
+  }
+
+  function onDisconnected() {
+    log('Frånkopplad');
+    setConnected(false);
+  }
+
+  function connect(any) {
+    showError('');
+    $('connect').disabled = true;
+    $('connectAny').disabled = true;
+    var opts = any
+      ? { acceptAllDevices: true, optionalServices: [HOVDING_SERVICE, BATTERY_SERVICE] }
+      : { filters: [{ services: [HOVDING_SERVICE] }], optionalServices: [BATTERY_SERVICE] };
+    var p = (device && !any) ? Promise.resolve(device) : navigator.bluetooth.requestDevice(opts);
+    p.then(function (dev) {
+      if (dev !== device) { battery = null; mode = null; renderMode(); $('serial').textContent = '–'; $('blefw').textContent = '–'; }
+      return open(dev);
+    }).catch(function (e) {
+      log('Fel: ' + e.name + ' – ' + e.message);
+      var cancelled = e.name === 'NotFoundError' || /cancel/i.test(e.message || '');
+      if (!cancelled) showError('Det gick inte att ansluta: ' + e.message);
+      if (!device || !device.gatt || !device.gatt.connected) { if (!cancelled) device = null; setConnected(false); }
+    });
+  }
+
+  if (!navigator.bluetooth) {
+    $('unsupported').hidden = false;
+    $('connect').disabled = true;
+    $('connectAny').disabled = true;
+  }
+  $('connect').addEventListener('click', function () { connect(false); });
+  $('connectAny').addEventListener('click', function () { device = null; connect(true); });
+  $('disconnect').addEventListener('click', function () {
+    if (device && device.gatt && device.gatt.connected) device.gatt.disconnect();
+  });
+})();
+</script>
+</body>
+</html>
