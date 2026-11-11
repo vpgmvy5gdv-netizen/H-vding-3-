@@ -344,7 +344,9 @@
     $('connectAny').disabled = true;
     var opts = any
       ? { acceptAllDevices: true, optionalServices: [HOVDING_SERVICE, BATTERY_SERVICE] }
-      : { filters: [{ services: [HOVDING_SERVICE] }], optionalServices: [BATTERY_SERVICE] };
+      : { // I parkopplingsläge heter kragen "PAIR_" följt av serienumret.
+          filters: [{ services: [HOVDING_SERVICE] }, { namePrefix: 'PAIR_' }],
+          optionalServices: [HOVDING_SERVICE, BATTERY_SERVICE] };
     var p = (device && !any) ? Promise.resolve(device) : navigator.bluetooth.requestDevice(opts);
     p.then(function (dev) {
       if (dev !== device) { battery = null; mode = null; renderMode(); $('serial').textContent = '–'; $('blefw').textContent = '–'; }
