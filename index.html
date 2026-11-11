@@ -111,13 +111,13 @@
     </ol>
   </section>
 
-  <details>
+  <details id="logBox">
     <summary>Teknisk logg</summary>
     <pre id="log"></pre>
   </details>
 
   <footer>
-    Inofficiell sida, inte från Hövding eller iSi. Den läser bara av värden och skickar inga
+    Version 4. Inofficiell sida, inte från Hövding eller iSi. Den läser bara av värden och skickar inga
     kommandon till kragen. Lita på ljud- och ljussignalerna på själva Hövdingen före avfärd.
   </footer>
 </main>
@@ -131,8 +131,8 @@
   var CHAR_SYSTEM_MODE = 'ceab13fb-0000-0003-9548-a3336c431926'; // 1 byte, läs + notify
   var CHAR_SERIAL      = 'ceab13ff-0000-0003-9548-a3336c431926'; // 10 byte ASCII
   var CHAR_BLE_FW      = 'ceab12ff-0000-0003-9548-a3336c431926'; // text
-  var BATTERY_SERVICE  = 0x180f;                                 // standardtjänst
-  var CHAR_BATTERY     = 0x2a19;                                 // uint8, procent
+  var BATTERY_SERVICE  = '0000180f-0000-1000-8000-00805f9b34fb';       // standardtjänst
+  var CHAR_BATTERY     = '00002a19-0000-1000-8000-00805f9b34fb';       // uint8, procent
 
   // SystemMode enligt appen. hint visas under statusraden.
   var MODES = {
@@ -173,6 +173,15 @@
       if (c >= 32 && c < 127) s += String.fromCharCode(c);
     }
     return s.trim();
+  }
+  // Gör ett läsbart meddelande av vad webbläsaren än kastar (Error, text eller objekt).
+  function describe(e) {
+    if (e === null || e === undefined) return '';
+    if (typeof e === 'string') return e;
+    var s = e.message || e.name;
+    if (s) return String(s);
+    try { s = JSON.stringify(e); } catch (x) { s = ''; }
+    return s && s !== '{}' ? s : '';
   }
   function showError(msg) {
     $('error').textContent = msg;
@@ -283,19 +292,19 @@
   function watch(service, uuid, name, handler) {
     return service.getCharacteristic(uuid).then(function (ch) {
       ch.addEventListener('characteristicvaluechanged', function (e) { handler(e.target.value); });
-      return ch.readValue().then(handler).catch(function (e) { log(name + ': kunde inte läsas (' + e.message + ')'); })
+      return ch.readValue().then(handler).catch(function (e) { log(name + ': kunde inte läsas (' + describe(e) + ')'); })
         .then(function () {
           if (!ch.properties || !ch.properties.notify) return;
-          return ch.startNotifications().catch(function (e) { log(name + ': inga aviseringar (' + e.message + ')'); });
+          return ch.startNotifications().catch(function (e) { log(name + ': inga aviseringar (' + describe(e) + ')'); });
         });
-    }).catch(function (e) { log(name + ': saknas (' + e.message + ')'); });
+    }).catch(function (e) { log(name + ': saknas (' + describe(e) + ')'); });
   }
   function readText(service, uuid, name, el) {
     return service.getCharacteristic(uuid).then(function (ch) { return ch.readValue(); }).then(function (dv) {
       log(name + ': ' + hex(dv));
       var s = text(dv);
       if (s) { $(el).textContent = s; save(); }
-    }).catch(function (e) { log(name + ': kunde inte läsas (' + e.message + ')'); });
+    }).catch(function (e) { log(name + ': kunde inte läsas (' + describe(e) + ')'); });
   }
 
   function readAll(server) {
@@ -303,14 +312,14 @@
     return server.getPrimaryService(BATTERY_SERVICE).then(function (s) {
       found++;
       return watch(s, CHAR_BATTERY, 'Batteri', onBattery);
-    }, function (e) { log('Batteritjänsten saknas (' + e.message + ')'); })
+    }, function (e) { log('Batteritjänsten saknas (' + describe(e) + ')'); })
     .then(function () {
       return server.getPrimaryService(HOVDING_SERVICE).then(function (s) {
         found++;
         return watch(s, CHAR_SYSTEM_MODE, 'Status', onMode)
           .then(function () { return readText(s, CHAR_SERIAL, 'Serienummer', 'serial'); })
           .then(function () { return readText(s, CHAR_BLE_FW, 'Bluetooth-mjukvara', 'blefw'); });
-      }, function (e) { log('Hövding-tjänsten saknas (' + e.message + ')'); });
+      }, function (e) { log('Hövding-tjänsten saknas (' + describe(e) + ')'); });
     })
     .then(function () {
       if (!found) throw new Error('Enheten verkar inte vara en Hövding 3. Inga kända tjänster hittades.');
@@ -347,14 +356,25 @@
       : { // I parkopplingsläge heter kragen "PAIR_" följt av serienumret.
           filters: [{ services: [HOVDING_SERVICE] }, { namePrefix: 'PAIR_' }],
           optionalServices: [HOVDING_SERVICE, BATTERY_SERVICE] };
-    var p = (device && !any) ? Promise.resolve(device) : navigator.bluetooth.requestDevice(opts);
+    var p;
+    try {
+      log(any ? 'Söker efter alla enheter' : 'Söker efter Hövding');
+      p = (device && !any) ? Promise.resolve(device) : navigator.bluetooth.requestDevice(opts);
+    } catch (e) { p = Promise.reject(e); }
     p.then(function (dev) {
       if (dev !== device) { battery = null; mode = null; renderMode(); $('serial').textContent = '–'; $('blefw').textContent = '–'; }
       return open(dev);
     }).catch(function (e) {
-      log('Fel: ' + e.name + ' – ' + e.message);
-      var cancelled = e.name === 'NotFoundError' || /cancel/i.test(e.message || '');
-      if (!cancelled) showError('Det gick inte att ansluta: ' + e.message);
+      var msg = describe(e);
+      log('Fel: ' + (msg || '(inget felmeddelande)'));
+      // Bluefy lämnar ibland inget felmeddelande alls när sökrutan stängs utan val.
+      var cancelled = !msg || (e && e.name === 'NotFoundError') || /cancel|abort|no device|not found/i.test(msg);
+      if (cancelled) {
+        showError('Ingen enhet valdes. Var listan tom sänder kragen inte just nu: kontrollera att den är laddad och i parkopplingsläge.');
+      } else {
+        showError('Det gick inte att ansluta: ' + msg);
+        $('logBox').open = true;
+      }
       if (!device || !device.gatt || !device.gatt.connected) { if (!cancelled) device = null; setConnected(false); }
     });
   }
