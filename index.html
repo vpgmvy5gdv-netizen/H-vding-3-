@@ -38,6 +38,8 @@
   .bar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
   .bar b { display: block; height: 100%; width: 0; background: var(--off); border-radius: 6px; transition: width .5s ease, background .3s; }
   .hint { font-size: 14px; color: var(--muted); margin: 12px 0 0; }
+  .hint + .hint { margin-top: 4px; }
+  .stale .pct, .stale .bar { opacity: .45; }
   .state { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; margin: 8px 0 0; }
   dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; font-size: 15px; }
   dt { color: var(--muted); }
@@ -72,11 +74,13 @@
   </div>
   <div id="error" class="msg err" hidden></div>
 
-  <section class="card">
+  <section class="card" id="battCard">
     <div class="label">Batteri</div>
     <div class="pct"><span id="pct">–</span><small>%</small></div>
     <div class="bar"><b id="bar"></b></div>
     <p class="hint" id="battHint">Anslut för att läsa av batterinivån.</p>
+    <p class="hint" id="battTime" hidden></p>
+    <p class="hint" id="battStale" hidden></p>
   </section>
 
   <section class="card">
@@ -147,6 +151,10 @@
 
   var $ = function (id) { return document.getElementById(id); };
   var device = null, mode = null, battery = null;
+  var live = false;      // true när batterivärdet kommer från en pågående anslutning
+  var lastTs = null;     // tidpunkt för senaste avläsningen
+  var FULL_HOURS = 15;   // Hövdings uppgift om cykeltid på full laddning
+  var KEY = 'hovding3.last';
 
   function log(msg) {
     var t = new Date().toLocaleTimeString('sv-SE');
@@ -170,12 +178,48 @@
     $('error').textContent = msg;
     $('error').hidden = !msg;
   }
+  function when(ts) {
+    var d = new Date(ts), t = d.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
+    if (d.toDateString() === new Date().toDateString()) return 'i dag ' + t;
+    return d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }) + ' ' + t;
+  }
+  // Sparar senaste avläsningen i webbläsaren så den kan visas utan anslutning.
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify({
+        battery: battery, mode: mode, ts: lastTs,
+        serial: $('serial').textContent, blefw: $('blefw').textContent, name: $('name').textContent
+      }));
+    } catch (e) { /* lagring kan vara avstängd, sidan fungerar ändå */ }
+  }
+  function restore() {
+    try {
+      var d = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!d || typeof d.ts !== 'number') return;
+      battery = typeof d.battery === 'number' ? d.battery : null;
+      mode = typeof d.mode === 'number' ? d.mode : null;
+      lastTs = d.ts;
+      ['serial', 'blefw', 'name'].forEach(function (k) {
+        if (typeof d[k] === 'string' && d[k]) $(k).textContent = d[k];
+      });
+      $('updated').textContent = when(lastTs);
+      renderMode();
+    } catch (e) { /* trasig eller otillgänglig lagring ignoreras */ }
+  }
   function touch() {
-    $('updated').textContent = new Date().toLocaleTimeString('sv-SE');
+    lastTs = Date.now();
+    $('updated').textContent = when(lastTs);
+    save();
   }
 
   function renderBattery() {
     var pct = $('pct'), bar = $('bar'), hint = $('battHint');
+    var time = $('battTime'), stale = $('battStale');
+    var old = !live && battery !== null && lastTs !== null;
+    $('battCard').className = old ? 'card stale' : 'card';
+    stale.hidden = !old;
+    if (old) stale.textContent = 'Senast avläst ' + when(lastTs) + '. Anslut för aktuellt värde.';
+    time.hidden = true;
     if (battery === null || battery < 0 || battery > 100) {
       pct.textContent = '–';
       bar.style.width = '0';
@@ -191,10 +235,15 @@
     if (battery <= 20) { color = '--bad'; label = 'Behöver laddas'; }
     else if (battery <= 40) { color = '--warn'; label = 'Ladda snart'; }
     bar.style.background = 'var(' + color + ')';
-    if (mode === 1) {
+    if (mode === 1 && live) {
       label += '. Originalappen visade inte batterinivån medan kragen var aktiverad, så värdet kan vara missvisande just nu.';
     }
     hint.textContent = label;
+    var h = Math.floor(battery * FULL_HOURS / 100);
+    time.textContent = (h < 1 ? 'Mindre än en timmes cykling kvar' :
+      h === 1 ? 'Ungefär 1 timmes cykling kvar' : 'Ungefär ' + h + ' timmars cykling kvar') +
+      ' (grov uppskattning, räknat på ' + FULL_HOURS + ' timmar vid full laddning).';
+    time.hidden = false;
   }
 
   function renderMode() {
@@ -220,6 +269,7 @@
     log('Batteri: ' + hex(dv));
     if (dv.byteLength < 1) return;
     battery = dv.getUint8(0);
+    live = true;
     touch(); renderBattery();
   }
   function onMode(dv) {
@@ -244,7 +294,7 @@
     return service.getCharacteristic(uuid).then(function (ch) { return ch.readValue(); }).then(function (dv) {
       log(name + ': ' + hex(dv));
       var s = text(dv);
-      if (s) $(el).textContent = s;
+      if (s) { $(el).textContent = s; save(); }
     }).catch(function (e) { log(name + ': kunde inte läsas (' + e.message + ')'); });
   }
 
@@ -271,6 +321,7 @@
   function open(dev) {
     device = dev;
     $('name').textContent = dev.name || 'Okänd';
+    live = false;
     log('Vald enhet: ' + (dev.name || '(utan namn)'));
     dev.addEventListener('gattserverdisconnected', onDisconnected);
     return dev.gatt.connect().then(function (server) {
@@ -282,6 +333,8 @@
 
   function onDisconnected() {
     log('Frånkopplad');
+    live = false;
+    renderBattery();
     setConnected(false);
   }
 
@@ -304,6 +357,7 @@
     });
   }
 
+  restore();
   if (!navigator.bluetooth) {
     $('unsupported').hidden = false;
     $('connect').disabled = true;
