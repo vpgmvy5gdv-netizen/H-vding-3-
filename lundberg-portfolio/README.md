@@ -15,6 +15,16 @@ Om en sida har missats när VP inaktiveras visar den ett standardrutnät i stäl
 
 > Testa först på en staging-kopia. Pluginet har testats på WordPress 6.8 med temat Twenty Twenty-Five, men inte mot er riktiga databas. Kontrollera särskilt att era projekt verkligen ligger i innehållstypen `portfolio`.
 
+## Köra båda samtidigt (rekommenderat vid många sidor)
+
+Lundberg Portfolio och Visual Portfolio kan vara aktiva samtidigt hur länge som helst.
+
+- **Besökarna märker ingenting** förrän ni själva byter ut ett block eller inaktiverar Visual Portfolio.
+- **Förhandsvisning:** Lägg till `?lp_preview=1` i adressen till en sida, eller använd länken "Förhandsvisa utan VP" under *Portfolio → Byt från Visual Portfolio*. Då ser ni hur sidan blir utan Visual Portfolio. Det syns bara för inloggade redaktörer.
+- **Adresserna behålls:** Medan Visual Portfolio är aktivt sparas dess adresser för projekt, arkiv och kategorier, och de används även efter bytet. Gamla länkar och Google-resultat fortsätter därför att fungera.
+- **Byt i egen takt:** Byt block sida för sida. Listan krymper allt eftersom.
+- **Inaktivera, radera inte:** När Visual Portfolio inaktiveras ligger dess data kvar, och ni kan aktivera det igen om något ser fel ut. Radera det först när allt är klart.
+
 ## Användning
 
 **Block:** Lägg till blocket "Portfolio" och ställ in allt i sidopanelen.

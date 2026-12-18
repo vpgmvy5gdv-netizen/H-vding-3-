@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Lundberg Portfolio
  * Description:       Lättviktig portfolio med filter, grid/masonry/justified/karusell, projektgallerier och tillgänglig lightbox. Ersätter Visual Portfolio och använder samma innehållstyp, så befintliga projekt finns kvar.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.3
  * Requires PHP:      7.4
  * Author:            Lundberg Design
@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'LP_VERSION', '1.0.0' );
+define( 'LP_VERSION', '1.1.0' );
 define( 'LP_FILE', __FILE__ );
 define( 'LP_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LP_URL', plugin_dir_url( __FILE__ ) );

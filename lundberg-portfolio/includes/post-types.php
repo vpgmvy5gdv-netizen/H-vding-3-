@@ -8,7 +8,58 @@
 
 defined( 'ABSPATH' ) || exit;
 
+/**
+ * URL slugs. While Visual Portfolio is active we remember the slugs it uses, so project,
+ * archive and category URLs stay the same after it is deactivated.
+ */
+function lp_slugs() {
+	$saved = get_option( 'lp_saved_slugs', array() );
+	return wp_parse_args( is_array( $saved ) ? $saved : array(), array(
+		'portfolio'          => 'portfolio',
+		'has_archive'        => true,
+		'portfolio_category' => 'portfolio-kategori',
+		'portfolio_tag'      => 'portfolio-tagg',
+	) );
+}
+
+add_action( 'init', function () {
+	if ( ! function_exists( 'lp_vp_is_active' ) || ! lp_vp_is_active() ) {
+		return;
+	}
+	$slugs = lp_slugs();
+	$new   = $slugs;
+	$type  = get_post_type_object( 'portfolio' );
+	if ( $type && ! empty( $type->rewrite['slug'] ) ) {
+		$new['portfolio']   = $type->rewrite['slug'];
+		$new['has_archive'] = $type->has_archive;
+	}
+	foreach ( array( 'portfolio_category', 'portfolio_tag' ) as $tax ) {
+		$obj = get_taxonomy( $tax );
+		if ( $obj && ! empty( $obj->rewrite['slug'] ) ) {
+			$new[ $tax ] = $obj->rewrite['slug'];
+		}
+	}
+	if ( $new !== $slugs ) {
+		update_option( 'lp_saved_slugs', $new, false );
+	}
+}, 99 );
+
+// Rebuild the URL rules on the next request after any plugin is switched on or off.
+add_action( 'activated_plugin', 'lp_schedule_flush' );
+add_action( 'deactivated_plugin', 'lp_schedule_flush' );
+function lp_schedule_flush() {
+	update_option( 'lp_flush_rewrite', 1, false );
+}
+add_action( 'init', function () {
+	if ( get_option( 'lp_flush_rewrite' ) ) {
+		delete_option( 'lp_flush_rewrite' );
+		flush_rewrite_rules();
+	}
+}, 100 );
+
 function lp_register_post_types() {
+	$slugs = lp_slugs();
+
 	if ( ! post_type_exists( 'portfolio' ) ) {
 		register_post_type( 'portfolio', array(
 			'labels'        => array(
@@ -23,10 +74,10 @@ function lp_register_post_types() {
 			),
 			'public'        => true,
 			'show_in_rest'  => true,
-			'has_archive'   => true,
+			'has_archive'   => $slugs['has_archive'],
 			'menu_icon'     => 'dashicons-portfolio',
 			'menu_position' => 20,
-			'rewrite'       => array( 'slug' => apply_filters( 'lp_portfolio_slug', 'portfolio' ) ),
+			'rewrite'       => array( 'slug' => apply_filters( 'lp_portfolio_slug', $slugs['portfolio'] ) ),
 			'supports'      => array( 'title', 'editor', 'excerpt', 'thumbnail', 'page-attributes', 'custom-fields', 'revisions' ),
 		) );
 	}
@@ -40,7 +91,7 @@ function lp_register_post_types() {
 			'hierarchical'      => true,
 			'show_in_rest'      => true,
 			'show_admin_column' => true,
-			'rewrite'           => array( 'slug' => 'portfolio-kategori' ),
+			'rewrite'           => array( 'slug' => $slugs['portfolio_category'] ),
 		) );
 	}
 
@@ -53,7 +104,7 @@ function lp_register_post_types() {
 			'hierarchical'      => false,
 			'show_in_rest'      => true,
 			'show_admin_column' => true,
-			'rewrite'           => array( 'slug' => 'portfolio-tagg' ),
+			'rewrite'           => array( 'slug' => $slugs['portfolio_tag'] ),
 		) );
 	}
 }

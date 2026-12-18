@@ -35,6 +35,36 @@ add_action( 'init', function () {
 	}
 }, 30 );
 
+/**
+ * Preview: while Visual Portfolio is still active, editors can open any page with
+ * ?lp_preview=1 to see it as it will look once Visual Portfolio is deactivated.
+ */
+function lp_is_preview() {
+	return lp_vp_is_active() && isset( $_GET['lp_preview'] ) && current_user_can( 'edit_pages' ); // phpcs:ignore WordPress.Security.NonceVerification
+}
+
+add_filter( 'render_block', function ( $html, $block ) {
+	if ( ! empty( $block['blockName'] ) && 0 === strpos( $block['blockName'], 'visual-portfolio/' ) && lp_is_preview() ) {
+		return lp_render_portfolio( apply_filters( 'lp_vp_fallback_args', array() ) );
+	}
+	return $html;
+}, 10, 2 );
+
+add_filter( 'do_shortcode_tag', function ( $html, $tag ) {
+	if ( 'visual_portfolio' === $tag && lp_is_preview() ) {
+		return lp_render_portfolio( apply_filters( 'lp_vp_fallback_args', array() ) );
+	}
+	return $html;
+}, 10, 2 );
+
+add_action( 'wp_footer', function () {
+	if ( lp_is_preview() ) {
+		echo '<div style="position:fixed;left:12px;bottom:12px;z-index:99999;background:#16181a;color:#fff;padding:10px 14px;border-radius:6px;font:14px/1.3 system-ui,sans-serif">'
+			. esc_html__( 'Förhandsvisning utan Visual Portfolio – besökare ser fortfarande den vanliga sidan.', 'lundberg-portfolio' )
+			. '</div>';
+	}
+} );
+
 add_action( 'admin_notices', function () {
 	if ( ! lp_vp_is_active() || ! current_user_can( 'activate_plugins' ) ) {
 		return;
@@ -70,6 +100,7 @@ function lp_render_migration_page() {
 	);
 
 	echo '<div class="wrap"><h1>' . esc_html__( 'Byt från Visual Portfolio', 'lundberg-portfolio' ) . '</h1>';
+	echo '<p>' . esc_html__( 'Båda pluginen kan vara aktiva samtidigt. Besökarna ser ingen skillnad förrän du byter block eller inaktiverar Visual Portfolio.', 'lundberg-portfolio' ) . '</p>';
 	echo '<ol>';
 	echo '<li>' . esc_html__( 'Dina projekt, kategorier och taggar används direkt – inget behöver flyttas.', 'lundberg-portfolio' ) . '</li>';
 	echo '<li>' . esc_html__( 'Ersätt Visual Portfolio-blocken nedan med blocket "Portfolio" (eller kortkoden [lundberg_portfolio]).', 'lundberg-portfolio' ) . '</li>';
@@ -77,20 +108,37 @@ function lp_render_migration_page() {
 	echo '<li>' . esc_html__( 'Lägg gärna in galleribilder i "Projektdetaljer" på varje projekt.', 'lundberg-portfolio' ) . '</li>';
 	echo '</ol>';
 
+	$slugs = lp_slugs();
+	$type  = get_post_type_object( 'portfolio' );
+	printf(
+		'<p>%s <code>/%s/</code> · %s <code>/%s/</code></p>',
+		esc_html__( 'Projektens adresser som behålls:', 'lundberg-portfolio' ),
+		esc_html( $slugs['portfolio'] ),
+		esc_html__( 'kategorier:', 'lundberg-portfolio' ),
+		esc_html( $slugs['portfolio_category'] )
+	);
+	if ( lp_vp_is_active() && $type && ! empty( $type->rewrite['slug'] ) && $type->rewrite['slug'] !== $slugs['portfolio'] ) {
+		echo '<p>' . esc_html__( 'Ladda om sidan en gång så sparas Visual Portfolios adresser.', 'lundberg-portfolio' ) . '</p>';
+	}
+
 	if ( ! $rows ) {
 		echo '<p><strong>' . esc_html__( 'Inga sidor använder Visual Portfolio längre. ✓', 'lundberg-portfolio' ) . '</strong></p></div>';
 		return;
 	}
 
 	echo '<h2>' . esc_html__( 'Sidor som fortfarande använder Visual Portfolio', 'lundberg-portfolio' ) . '</h2>';
-	echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Titel', 'lundberg-portfolio' ) . '</th><th>' . esc_html__( 'Typ', 'lundberg-portfolio' ) . '</th><th>' . esc_html__( 'Status', 'lundberg-portfolio' ) . '</th></tr></thead><tbody>';
+	echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Titel', 'lundberg-portfolio' ) . '</th><th>' . esc_html__( 'Typ', 'lundberg-portfolio' ) . '</th><th>' . esc_html__( 'Status', 'lundberg-portfolio' ) . '</th><th></th></tr></thead><tbody>';
 	foreach ( $rows as $row ) {
+		$preview = lp_vp_is_active()
+			? sprintf( '<a href="%s" target="_blank">%s</a>', esc_url( add_query_arg( 'lp_preview', '1', get_permalink( $row->ID ) ) ), esc_html__( 'Förhandsvisa utan VP', 'lundberg-portfolio' ) )
+			: '';
 		printf(
-			'<tr><td><a href="%s">%s</a></td><td>%s</td><td>%s</td></tr>',
+			'<tr><td><a href="%s">%s</a></td><td>%s</td><td>%s</td><td>%s</td></tr>',
 			esc_url( get_edit_post_link( $row->ID ) ),
 			esc_html( $row->post_title ?: '#' . $row->ID ),
 			esc_html( $row->post_type ),
-			esc_html( $row->post_status )
+			esc_html( $row->post_status ),
+			$preview // Escaped above.
 		);
 	}
 	echo '</tbody></table></div>';
