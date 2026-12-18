@@ -186,6 +186,52 @@ function lp_render_gallery( $atts = array() ) {
 	return lp_render_items( $items, $a, 'gallery' );
 }
 
+/**
+ * Images picked directly in the block. Each image may have its own title, filter
+ * categories (comma separated), link and grid size.
+ */
+function lp_render_images( $atts ) {
+	$images = isset( $atts['images'] ) && is_array( $atts['images'] ) ? $atts['images'] : array();
+	unset( $atts['images'], $atts['source'] );
+	$a     = lp_parse_args( $atts );
+	$items = array();
+
+	foreach ( $images as $img ) {
+		$id = isset( $img['id'] ) ? absint( $img['id'] ) : 0;
+		if ( ! $id || ! wp_attachment_is_image( $id ) ) {
+			continue;
+		}
+		$title = isset( $img['title'] ) ? sanitize_text_field( $img['title'] ) : '';
+		if ( '' === $title ) {
+			$title = (string) wp_get_attachment_caption( $id );
+		}
+		$terms = array();
+		$names = isset( $img['category'] ) ? explode( ',', sanitize_text_field( $img['category'] ) ) : array();
+		foreach ( $names as $name ) {
+			$name = trim( $name );
+			if ( '' !== $name ) {
+				$terms[] = (object) array( 'slug' => sanitize_title( $name ), 'name' => $name );
+			}
+		}
+		$size = isset( $img['size'] ) && array_key_exists( $img['size'], lp_sizes() ) ? $img['size'] : 'normal';
+
+		$items[] = array(
+			'image'   => $id,
+			'title'   => $title,
+			'url'     => isset( $img['url'] ) ? esc_url_raw( $img['url'] ) : '',
+			'terms'   => $terms,
+			'meta'    => in_array( 'category', $a['meta'], true ) ? implode( ', ', wp_list_pluck( $terms, 'name' ) ) : '',
+			'size'    => $size,
+			'gallery' => array(),
+		);
+	}
+
+	if ( $a['count'] > 0 ) {
+		$items = array_slice( $items, 0, $a['count'] );
+	}
+	return lp_render_items( apply_filters( 'lp_image_items', $items, $a ), $a, 'images' );
+}
+
 add_action( 'init', function () {
 	add_shortcode( 'lundberg_portfolio', 'lp_render_portfolio' );
 	add_shortcode( 'lp_gallery', 'lp_render_gallery' );
@@ -340,7 +386,8 @@ function lp_render_items( $items, $a, $context ) {
 		$attrs = '';
 		$tag   = 'a';
 		$href  = $item['url'];
-		if ( 'lightbox' === $a['link'] || ( 'gallery' === $a['link'] && count( $item['gallery'] ) < 2 ) ) {
+		$own_image = 'images' === $context && ( 'gallery' === $a['link'] || ( 'page' === $a['link'] && ! $item['url'] ) );
+		if ( 'lightbox' === $a['link'] || $own_image || ( 'gallery' === $a['link'] && count( $item['gallery'] ) < 2 ) ) {
 			$data = lp_lightbox_data( $item['image'], $item['title'] );
 			if ( $data ) {
 				$data['href'] = $item['url'];

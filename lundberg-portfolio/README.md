@@ -27,7 +27,12 @@ Lundberg Portfolio och Visual Portfolio kan vara aktiva samtidigt hur länge som
 
 ## Användning
 
-**Block:** Lägg till blocket "Portfolio" och ställ in allt i sidopanelen.
+**Block:** Lägg till blocket "Portfolio". Sök på *portfolio*, *bilder* eller *galleri* i blockinfogaren. Blocket frågar sedan vad som ska visas:
+
+- **Välj bilder:** Välj bilder direkt på sidan. Ni kan ladda upp, dra in eller välja från mediabiblioteket. Under *Bilder* i sidopanelen ger ni varje bild en titel, en kategori (som blir filterknappar), en valfri länk och en storlek i rutnätet. Bilder utan länk öppnas i lightboxen. Knappen **Lägg till / ändra bilder** i blockets verktygsrad lägger till fler bilder och ändrar ordningen.
+- **Visa projekt:** Visar projekten från Portfolio-menyn, med deras utvalda bild och galleri.
+
+Allt annat (layout, kolumner, hover, filter) ställer ni in i sidopanelen.
 
 **Kortkod:**
 

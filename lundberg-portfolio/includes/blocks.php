@@ -44,6 +44,13 @@ add_action( 'init', function () {
 			'link'           => $str + array( 'default' => 'page' ),
 			'meta'           => $str + array( 'default' => 'category' ),
 			'priority'       => $num + array( 'default' => 0 ),
+			// '' = not chosen yet (renders projects on the site), 'images' or 'projects'.
+			'source'         => $str + array( 'default' => '' ),
+			'images'         => array(
+				'type'    => 'array',
+				'default' => array(),
+				'items'   => array( 'type' => 'object' ),
+			),
 			'align'          => $str,
 			'className'      => $str,
 		),
@@ -51,9 +58,12 @@ add_action( 'init', function () {
 			$attrs['filter'] = ! empty( $attrs['filter'] ) ? 'yes' : 'no';
 			$attrs['class']  = trim( ( isset( $attrs['className'] ) ? $attrs['className'] : '' ) . ( ! empty( $attrs['align'] ) ? ' align' . $attrs['align'] : '' ) );
 			unset( $attrs['className'], $attrs['align'] );
-			$html = lp_render_portfolio( $attrs );
+			$is_images = isset( $attrs['source'] ) && 'images' === $attrs['source'];
+			$html      = $is_images ? lp_render_images( $attrs ) : lp_render_portfolio( $attrs );
 			if ( '' === $html && defined( 'REST_REQUEST' ) && REST_REQUEST ) {
-				return '<p>' . esc_html__( 'Inga projekt med utvald bild hittades.', 'lundberg-portfolio' ) . '</p>';
+				return '<p>' . ( $is_images
+					? esc_html__( 'Inga bilder valda ännu.', 'lundberg-portfolio' )
+					: esc_html__( 'Inga projekt med utvald bild hittades.', 'lundberg-portfolio' ) ) . '</p>';
 			}
 			return $html;
 		},
